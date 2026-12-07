@@ -1,4 +1,5 @@
 import express from "express";
+import cors from 'cors';
 import serviceRoutes from "./routes/service/service.routes";
 import authRoutes from "./routes/auth/auth.routes";
 import barberRoutes from "./routes/barber/barber.routes";
@@ -9,9 +10,8 @@ import dashboardRoutes from "./routes/dashboard/dashboard.routes";
 
 
 const app = express();
-const PORT = 3000;
 
-// Middleware untuk membaca JSON dari request
+app.use(cors());
 app.use(express.json());
 
 // Route utama
@@ -34,6 +34,14 @@ app.use("/api/payments", paymentRoutes);
 
 app.use("/api/dashboard", dashboardRoutes);
 
-app.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-});
+// Untuk Vercel
+export default app;
+
+// Untuk menjalankan backend secara lokal
+if (process.env.NODE_ENV !== "production") {
+    const PORT = Number(process.env.PORT) || 3000;
+
+    app.listen(PORT, () => {
+        console.log(`Server running on http://localhost:${PORT}`);
+    });
+}

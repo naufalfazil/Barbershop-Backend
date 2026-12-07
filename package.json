@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "nodemon --watch src --ext ts --exec ts-node src/index.ts",
+    "build": "tsc",
     "create-admin": "ts-node src/scripts/createAdmin.ts",
     "test": "echo \"Error: no test specified\" && exit 1"
   },

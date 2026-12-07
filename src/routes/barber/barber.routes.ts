@@ -12,6 +12,9 @@ const router = Router();
 // Melihat daftar barber aktif
 router.get("/", barberController.getAll);
 
+// GET semua barber khusus admin
+router.get( "/admin/all", authenticateToken, authorizeRole("admin"), barberController.getAllForAdmin);
+
 // Melihat detail barber
 router.get("/:id", barberController.getById);
 

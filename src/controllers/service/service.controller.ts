@@ -1,6 +1,6 @@
 
 import { Request, Response } from "express";
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import { db } from "../../config/db";
 import { layanan } from "../../config/schema";
 import {
@@ -30,6 +30,32 @@ class ServiceController {
             });
         }
     }
+
+    // GET: Menampilkan semua layanan untuk admin
+async getAllForAdmin(req: Request, res: Response) {
+    try {
+        const data = await db
+            .select()
+            .from(layanan)
+            .where(
+                or(
+                    eq(layanan.status, "published"),
+                    eq(layanan.status, "unavailable")
+                )
+            );
+
+        return res.status(200).json({
+            message: "Semua data layanan berhasil diambil",
+            data,
+        });
+    } catch (error) {
+        console.error("Get all services admin error:", error);
+
+        return res.status(500).json({
+            message: "Gagal mengambil semua data layanan",
+        });
+    }
+}
 
     // GET: Menampilkan detail layanan berdasarkan ID
     async getById(req: Request, res: Response) {

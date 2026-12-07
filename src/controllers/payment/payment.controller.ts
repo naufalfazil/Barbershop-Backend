@@ -1,8 +1,8 @@
 import { Request, Response } from "express";
 import { paymentConfig } from "../../config/payment";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, inArray } from "drizzle-orm";
 import { db } from "../../config/db";
-import { pembayaran, pemesanan } from "../../config/schema";
+import { pembayaran, pemesanan, users } from "../../config/schema";
 import { AuthRequest } from "../../middlewares/auth.middleware";
 import { uploadImage, deleteImage,} from "../../utils/cloudinary.utils";
 
@@ -428,5 +428,66 @@ export const verifyPayment = async (
   }
 };
 
+export async function getPaymentHistory(req: AuthRequest, res: Response) {
+  try {
+    if (!req.user?.idUser) {
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
+    }
+
+    if (req.user.role !== "kasir") {
+      return res.status(403).json({
+        message: "Akses hanya untuk kasir",
+      });
+    }
+
+    const history = await db
+      .select({
+        idPembayaran: pembayaran.idPembayaran,
+        idPemesanan: pemesanan.idPemesanan,
+        kodePemesanan: pemesanan.kodePemesanan,
+        namaCustomer: users.name,
+        emailCustomer: users.email,
+        namaLayanan: pemesanan.namaLayanan,
+        jumlahBayar: pembayaran.jumlahBayar,
+        metodePembayaran: pembayaran.metodePembayaran,
+        buktiPembayaranUrl: pembayaran.buktiPembayaranUrl,
+        statusVerifikasi: pembayaran.statusVerifikasi,
+        waktuVerifikasi: pembayaran.waktuVerifikasi,
+        alasanPenolakan: pembayaran.alasanPenolakan,
+        tanggalPemesanan: pemesanan.tanggalPemesanan,
+        jamMulai: pemesanan.jamMulai,
+        jamSelesai: pemesanan.jamSelesai,
+        statusPemesanan: pemesanan.statusPemesanan,
+        createdAt: pembayaran.createdAt,
+      })
+      .from(pembayaran)
+      .leftJoin(
+        pemesanan,
+        eq(pembayaran.idPemesanan, pemesanan.idPemesanan)
+      )
+      .leftJoin(
+        users,
+        eq(pemesanan.idUser, users.idUser)
+      )
+      .where(
+        inArray(pembayaran.statusVerifikasi, ["approved", "rejected"])
+      )
+      .orderBy(desc(pembayaran.waktuVerifikasi));
+
+    return res.status(200).json({
+      message: "Riwayat pembayaran berhasil diambil",
+      total: history.length,
+      data: history,
+    });
+  } catch (error) {
+    console.error("Get payment history error:", error);
+
+    return res.status(500).json({
+      message: "Gagal mengambil riwayat pembayaran",
+    });
+  }
+}
 
 

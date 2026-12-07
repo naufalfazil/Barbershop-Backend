@@ -3,22 +3,11 @@ import { Response } from "express";
 import { and, eq, inArray, desc } from "drizzle-orm";
 
 import { db } from "../../config/db";
-import {
-    pegawaiBarber,
-    layanan,
-    pemesanan,
-    users,
-    riwayatReschedule,
-} from "../../config/schema";
+import { pegawaiBarber, layanan, pemesanan, users, riwayatReschedule,} from "../../config/schema";
 
 import { AuthRequest } from "../../middlewares/auth.middleware";
 
-import {
-    calculateEndTime,
-    isValidCalendarDate,
-    isWithinOperatingHours,
-    timeToMinutes,
-} from "../../utils/booking.utils";
+import { calculateEndTime, isValidCalendarDate, isWithinOperatingHours, timeToMinutes, minutesToTime} from "../../utils/booking.utils";
 
 const BLOCKING_STATUSES = [
     "awaiting_payment",
@@ -248,7 +237,7 @@ export async function createBooking(
 
         const bookingCode = generateBookingCode();
 
-        await db.insert(pemesanan).values({
+        const insertResult = await db.insert(pemesanan).values({
             kodePemesanan: bookingCode,
             idUser,
             idPegawai: Number(idPegawai),
@@ -264,9 +253,12 @@ export async function createBooking(
             noShowDecision: "not_selected",
         });
 
+        const idPemesanan = Number(insertResult[0].insertId);
+
         return res.status(201).json({
             message: "Booking berhasil dibuat.",
             data: {
+                idPemesanan,
                 kodePemesanan: bookingCode,
                 idPegawai: Number(idPegawai),
                 idLayanan: Number(idLayanan),
@@ -1023,6 +1015,180 @@ export async function rescheduleBooking(
 
         return res.status(500).json({
             message: "Terjadi kesalahan saat reschedule booking.",
+        });
+    }
+}
+
+
+// =====================================================
+// GET AVAILABLE BOOKING SLOTS
+// =====================================================
+
+export async function getAvailableSlots(
+    req: AuthRequest,
+    res: Response
+) {
+    try {
+        const idPegawai = Number(req.query.idPegawai);
+        const idLayanan = Number(req.query.idLayanan);
+        const tanggal = req.query.tanggal;
+
+        // 1. Validasi parameter
+        if (
+            !Number.isInteger(idPegawai) || idPegawai <= 0 ||
+            !Number.isInteger(idLayanan) || idLayanan <= 0 ||
+            typeof tanggal !== "string"
+        ) {
+            return res.status(400).json({
+                message: "ID barber, ID layanan, dan tanggal wajib diisi dengan benar.",
+            });
+        }
+
+        if (!isValidCalendarDate(tanggal)) {
+            return res.status(400).json({
+                message: "Tanggal booking tidak valid.",
+            });
+        }
+
+        const today = getLocalDateString(new Date());
+
+        if (tanggal < today) {
+            return res.status(400).json({
+                message: "Tidak bisa melihat jadwal untuk tanggal yang sudah lewat.",
+            });
+        }
+
+        const tanggalDate = new Date(`${tanggal}T00:00:00`);
+
+        // 2. Validasi barber
+        const [barber] = await db
+            .select()
+            .from(pegawaiBarber)
+            .where(
+                and(
+                    eq(pegawaiBarber.idPegawai, idPegawai),
+                    eq(pegawaiBarber.statusAktif, 1)
+                )
+            )
+            .limit(1);
+
+        if (!barber) {
+            return res.status(404).json({
+                message: "Barber tidak ditemukan atau sedang tidak aktif.",
+            });
+        }
+
+        // 3. Validasi layanan
+        const [service] = await db
+            .select()
+            .from(layanan)
+            .where(
+                and(
+                    eq(layanan.idLayanan, idLayanan),
+                    eq(layanan.status, "published"),
+                    eq(layanan.statusAktif, 1)
+                )
+            )
+            .limit(1);
+
+        if (!service) {
+            return res.status(404).json({
+                message: "Layanan tidak ditemukan atau sedang tidak tersedia.",
+            });
+        }
+
+        const duration = Number(service.durasiMenit);
+
+        // 4. Ambil booking yang masih memblokir jadwal barber
+        const existingBookings = await db
+            .select({
+                jamMulai: pemesanan.jamMulai,
+                jamSelesai: pemesanan.jamSelesai,
+            })
+            .from(pemesanan)
+            .where(
+                and(
+                    eq(pemesanan.idPegawai, idPegawai),
+                    eq(pemesanan.tanggalPemesanan, tanggalDate),
+                    inArray(
+                        pemesanan.statusPemesanan,
+                        [...BLOCKING_STATUSES]
+                    )
+                )
+            );
+
+        // 5. Buat slot setiap 30 menit
+        const slots = [];
+
+        const now = new Date();
+        const isToday = tanggal === today;
+        const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+        const shopOpen = 10 * 60;
+        const shopClose = 22 * 60;
+        const slotInterval = 30;
+
+        for (
+            let startMinutes = shopOpen;
+            startMinutes < shopClose;
+            startMinutes += slotInterval
+        ) {
+            const jamMulai = minutesToTime(startMinutes);
+
+            // Pastikan layanan dan buffer selesai sebelum toko tutup
+            if (!isWithinOperatingHours(jamMulai, duration)) {
+                continue;
+            }
+
+            // Jangan tampilkan jam yang sudah lewat pada hari ini
+            if (isToday && startMinutes <= currentMinutes) {
+                continue;
+            }
+
+            const endMinutes = startMinutes + duration;
+            const endWithBuffer = endMinutes + 30;
+
+            // 6. Cek apakah slot bertabrakan dengan booking lain
+            const isAvailable = !existingBookings.some((booking) => {
+                const existingStart = timeToMinutes(
+                    String(booking.jamMulai).slice(0, 5)
+                );
+
+                const existingEndWithBuffer =
+                    timeToMinutes(
+                        String(booking.jamSelesai).slice(0, 5)
+                    ) + 30;
+
+                return (
+                    startMinutes < existingEndWithBuffer &&
+                    endWithBuffer > existingStart
+                );
+            });
+
+            slots.push({
+                jamMulai,
+                jamSelesai: calculateEndTime(jamMulai, duration),
+                tersedia: isAvailable,
+            });
+        }
+
+        return res.status(200).json({
+            message: "Jadwal tersedia berhasil diambil.",
+            data: {
+                tanggal,
+                idPegawai,
+                namaBarber: barber.namaPegawai,
+                idLayanan,
+                namaLayanan: service.namaLayanan,
+                durasiMenit: duration,
+                slots,
+            },
+        });
+    } catch (error) {
+        console.error("Get available slots error:", error);
+
+        return res.status(500).json({
+            message: "Terjadi kesalahan saat mengambil jadwal tersedia.",
         });
     }
 }

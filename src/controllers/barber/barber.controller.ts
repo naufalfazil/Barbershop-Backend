@@ -8,11 +8,16 @@ class BarberController {
     // GET /api/barbers
     getAll = async (req: Request, res: Response) => {
         try {
-            const data = await db
+            const showAll = req.query.all === "true";
+
+            const query = db
                 .select()
                 .from(pegawaiBarber)
-                .where(eq(pegawaiBarber.statusAktif, 1))
                 .orderBy(desc(pegawaiBarber.createdAt));
+
+            const data = showAll
+                ? await query
+                : await query.where(eq(pegawaiBarber.statusAktif, 1));
 
             return res.status(200).json({
                 message: "Berhasil mengambil data barber",
@@ -265,6 +270,27 @@ class BarberController {
             return res.status(500).json({
                 message: "Gagal memperbarui status barber",
             });
+        }
+    };
+
+    // GET /api/barbers/admin/all
+    getAllForAdmin = async (req: Request, res: Response) => {
+        try {
+            const data = await db
+                .select()
+                .from(pegawaiBarber)
+                .orderBy(desc(pegawaiBarber.createdAt));
+        
+        return res.status(200).json({
+            message: "Berhasil mengambil semua data barber",
+            data,
+        });
+        } catch (error) {
+            console.error(error);
+        
+        return res.status(500).json({
+            message: "Gagal mengambil semua data barber",
+        });
         }
     };
 }

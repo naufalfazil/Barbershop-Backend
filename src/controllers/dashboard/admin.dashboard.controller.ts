@@ -1,12 +1,14 @@
 
 import { Request, Response } from "express";
-import { eq, count, sum } from "drizzle-orm";
+import { eq, count, sum, and } from "drizzle-orm";
 
 import { db } from "../../config/db";
 import {
     users,
     pemesanan,
     pembayaran,
+    pegawaiBarber,
+    layanan, 
 } from "../../config/schema";
 
 export const getAdminDashboard = async (
@@ -50,6 +52,27 @@ export const getAdminDashboard = async (
                 eq(users.role, "customer")
             );
 
+        // 4. Total barber aktif
+        const [totalBarberResult] = await db
+            .select({
+                total: count(),
+            })
+            .from(pegawaiBarber)
+            .where(eq(pegawaiBarber.statusAktif, 1));
+
+        // 5. Total layanan aktif dan published
+        const [totalLayananResult] = await db
+            .select({
+                total: count(),
+            })
+            .from(layanan)
+            .where(
+                and(
+                    eq(layanan.statusAktif, 1),
+                    eq(layanan.status, "published")
+                )
+            );
+
         // 4. Total pendapatan dari pembayaran yang disetujui
         const [totalPendapatanResult] = await db
             .select({
@@ -67,6 +90,8 @@ export const getAdminDashboard = async (
                 bookingHariIni: bookingHariIniResult.total,
                 totalCustomer: totalCustomerResult.total,
                 totalPendapatan: totalPendapatanResult.total ?? "0",
+                totalBarber: totalBarberResult.total,
+                totalLayanan: totalLayananResult.total,
             },
         });
     } catch (error) {

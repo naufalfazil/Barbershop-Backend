@@ -9,6 +9,9 @@ import { createServiceSchema, updateServiceSchema, updateServiceStatusSchema } f
 const router = Router();
 
 router.get("/", ServiceController.getAll.bind(ServiceController));
+
+router.get("/admin/all", authenticateToken, authorizeRole("admin"), ServiceController.getAllForAdmin.bind(ServiceController));
+
 router.get("/:id", ServiceController.getById.bind(ServiceController));
 
 router.post("/", authenticateToken, authorizeRole("admin"), uploadServicePhoto, validate(createServiceSchema), ServiceController.create.bind(ServiceController));
